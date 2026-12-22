@@ -1,5 +1,7 @@
 import sys
 import tempfile
+import shutil
+import re
 from pathlib import Path
 from .runner import execute, OUTPUT_LIMIT
 
@@ -9,6 +11,38 @@ def compare(actual, expected, mode):
         return actual.replace(b'\r\n', b'\n') == expected.replace(b'\r\n', b'\n')
     if mode == 'tokens':
         return actual.split() == expected.split()
+    raise ValueError('Unknown comparison mode')
+
+
+def compare_file(actual, expected_path, mode):
+    """Compare a bounded contestant output against an on-disk answer."""
+    if mode == 'exact':
+        actual = actual.replace(b'\r\n', b'\n')
+        offset, carry = 0, b''
+        with expected_path.open('rb') as expected:
+            for chunk in iter(lambda: expected.read(1024**2), b''):
+                chunk = carry + chunk
+                carry = b'\r' if chunk.endswith(b'\r') else b''
+                if carry:
+                    chunk = chunk[:-1]
+                normalized = chunk.replace(b'\r\n', b'\n')
+                if not actual.startswith(normalized, offset):
+                    return False
+                offset += len(normalized)
+        return actual[offset:] == carry
+    if mode == 'tokens':
+        tokens = (m.group() for m in re.finditer(rb'\S+', actual))
+        carry = b''
+        with expected_path.open('rb') as expected:
+            for chunk in iter(lambda: expected.read(1024**2), b''):
+                chunk = carry + chunk
+                parts = chunk.split()
+                carry = parts.pop() if parts and not chunk[-1:].isspace() else b''
+                if any(next(tokens, None) != part for part in parts) or len(carry) > len(actual):
+                    return False
+        if carry and next(tokens, None) != carry:
+            return False
+        return next(tokens, None) is None
     raise ValueError('Unknown comparison mode')
 
 
@@ -22,7 +56,7 @@ def compile_cpp(compiler, source, root, name, cancel):
     return exe, result
 
 
-def judge_one(problem, source, compiler, cancel):
+def judge_one(problem, source, compiler, cancel, assets=None):
     if source is None:
         return dict(status='MISSING', score=0, cases=[], message='未提交源码')
     with tempfile.TemporaryDirectory(prefix='offline-contest-judge-') as folder:
@@ -35,7 +69,8 @@ def judge_one(problem, source, compiler, cancel):
                                  or '编译失败：' + compilation['status']))
         checker = None
         if problem['mode'] in ('spj', 'testlib'):
-            checker, result = compile_cpp(compiler, problem['checker'], root, 'checker', cancel)
+            checker_source = assets.read_text('checker', problem['checker_ref']) if assets else problem['checker']
+            checker, result = compile_cpp(compiler, checker_source, root, 'checker', cancel)
             if result['status'] != 'OK':
                 return dict(status='CANCELLED' if cancel.is_set() else 'JE', score=0,
                             cases=[], message='SPJ 编译失败：' + result['stderr'].decode('utf-8', 'replace')[:16000])
@@ -49,15 +84,18 @@ def judge_one(problem, source, compiler, cancel):
             case_root = root / str(index)
             case_root.mkdir()
             file_io = problem.get('io_mode', 'stdio') == 'file'
-            input_path = root / ('input-' + str(index))
             output_path = case_root / problem.get('output_file', problem['id'] + '.out') if file_io else None
-            expected_path = root / ('expected-' + str(index))
             actual_path = root / ('actual-' + str(index))
-            input_path.write_text(case['input'], encoding='utf-8')
+            if assets:
+                input_path = assets.path('testdata', case['input_ref'])
+                expected_path = assets.path('testdata', case['output_ref'])
+            else:
+                input_path = root / ('input-' + str(index))
+                expected_path = root / ('expected-' + str(index))
+                input_path.write_text(case['input'], encoding='utf-8')
+                expected_path.write_text(case['output'], encoding='utf-8')
             if file_io:
-                (case_root / problem.get('input_file', problem['id'] + '.in')).write_bytes(input_path.read_bytes())
-            expected = case['output'].encode('utf-8')
-            expected_path.write_bytes(expected)
+                shutil.copyfile(input_path, case_root / problem.get('input_file', problem['id'] + '.in'))
             result = execute([exe], case_root, root / 'empty' if file_io else input_path, problem['time_ms'] / 1000,
                              problem['memory_mb'], cancel, output_path=output_path, measure_cpu=measure_cpu)
             status = result['status']
@@ -96,7 +134,7 @@ def judge_one(problem, source, compiler, cancel):
                     if problem['mode'] == 'testlib' and checked['exit_code'] == 7:
                         message = '此版本暂不支持 testlib 部分分数（quitp），请使用通过/不通过 checker。 ' + message
                 else:
-                    status = 'AC' if compare(actual, expected, problem['mode']) else 'WA'
+                    status = 'AC' if compare_file(actual, expected_path, problem['mode']) else 'WA'
             if status == 'AC':
                 accepted_weight += case['weight']
             details.append(dict(name=case['name'], status=status, time_ms=result['time_ms'],

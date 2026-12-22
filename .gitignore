@@ -12,6 +12,7 @@ build/
 dist/
 releases/
 *.log
+.service.lock
 *.dmg
 *.zip
 *.tar.gz

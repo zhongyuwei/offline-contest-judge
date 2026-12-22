@@ -6,7 +6,7 @@ const labels = {RUNNING:'评测中',DONE:'评测完成',CANCELLED:'已停止',IN
 function toast(message, error=false) { clearTimeout(toastTimer); $('#toast').textContent=message; $('#toast').className=error?'error':''; toastTimer=setTimeout(()=>$('#toast').classList.add('hidden'),6000); }
 async function api(path, body) {
   const payload=body===undefined?undefined:body instanceof Blob?body:new Blob([JSON.stringify(body)],{type:'application/json'});
-  if(payload!==undefined && payload.size>512*1024**2)throw new Error('本次请求超过 512 MiB（含编码开销），请减少本题数据量或拆分源码导入批次');
+  if(payload!==undefined && payload.size>512*1024**2)throw new Error('本次请求超过 512 MiB（含编码开销），请拆分导入批次');
   const response = await fetch(path, body === undefined ? {headers:{'X-Contest-ID':state?.contest?.id || ''}} : {method:'POST',headers:{'Content-Type':'application/json','X-CCR-Token':state?.token || '', 'X-Contest-ID':state?.contest?.id || ''},body:payload});
   const result = await response.json(); if (!response.ok) throw new Error(result.error || '请求失败'); return result;
 }
@@ -65,9 +65,8 @@ async function changeContest(action,body){
 $('#contest-select').onchange=safe(async e=>{try{await changeContest('switch',{id:e.target.value});}finally{await refresh();}});
 $('#new-contest').onclick=safe(async()=>{const name=prompt('新比赛名称（将创建空白比赛）：');if(name?.trim())await changeContest('create',{name:name.trim()});});
 $('#rename-contest').onclick=safe(async()=>{const name=prompt('比赛名称：',state.contest.name);if(name?.trim())await changeContest('rename',{name:name.trim()});});
-// Large test data stays in the model. Only bounded text ever enters the DOM.
+// Uploaded data lives on disk. The browser keeps references and small previews.
 const MAX_EDITOR_TEXT = 4096;
-const MAX_BODY_BYTES = 512*1024**2;
 const MAX_FILE_BYTES = 64*1024**2;
 const MAX_CASES = 500;
 let problemBusy = false;
@@ -104,8 +103,9 @@ $('#problem-dialog').addEventListener('close',()=>{
 });
 
 function renderCaseText(container, testCase, key, label) {
-  const text=testCase[key];
-  if(text.length<=MAX_EDITOR_TEXT){
+  const value=testCase[key];
+  const text=typeof value==='string'?value:value.text;
+  if(typeof text==='string' && text.length<=MAX_EDITOR_TEXT){
     container.innerHTML=`<label>${label}<textarea data-field="${key}" rows="3" spellcheck="false"></textarea></label>`;
     const field=container.querySelector('textarea');
     field.value=text;
@@ -119,14 +119,19 @@ function renderCaseText(container, testCase, key, label) {
       <button type="button" class="secondary" data-replace>替换文件</button>
       <input type="file" class="hidden" accept=".in,.out,.ans,.txt">
     </div>`;
-  container.querySelector('pre').textContent=text.slice(0,512)+'\n…';
+  container.querySelector('pre').textContent=(typeof value==='string'?value.slice(0,512):value.preview)+'\n…';
   container.querySelector('[data-download]').onclick=()=>{
-    const url=URL.createObjectURL(new Blob([testCase[key]],{type:'text/plain;charset=utf-8'}));
     const link=document.createElement('a');
-    link.href=url;
-    link.download=testCase.name+(key==='input'?'.in':'.out');
+    const filename=testCase.name+(key==='input'?'.in':'.out');
+    if(typeof value==='string'){
+      const url=URL.createObjectURL(new Blob([value],{type:'text/plain;charset=utf-8'}));
+      link.href=url;
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }else{
+      link.href='/api/testdata?'+new URLSearchParams({ref:value.ref,filename,contest:state.contest.id});
+    }
+    link.download=filename;
     link.click();
-    setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
   const picker=container.querySelector('input[type=file]');
   container.querySelector('[data-replace]').onclick=()=>picker.click();
@@ -134,10 +139,11 @@ function renderCaseText(container, testCase, key, label) {
     const file=picker.files[0];
     picker.value='';
     if(!file)return;
-    return problemTask('正在读取替换文件…',async()=>{
+    return problemTask('正在导入替换文件…',async()=>{
       const cases=editingCases;
-      const replacement=await readText(file);
-      if(cases!==editingCases || !$('#problem-dialog').open)return;
+      const contestId=state.contest.id;
+      const replacement=await uploadTestData(file,contestId);
+      if(contestId!==state.contest.id || cases!==editingCases || !$('#problem-dialog').open)return;
       testCase[key]=replacement;
       renderCaseText(container,testCase,key,label);
       problemStatus('文件已替换，保存题目后生效');
@@ -183,45 +189,18 @@ $('#add-case').onclick=()=>{
   renderCases();
 };
 
-// Build a JSON request from bounded pieces instead of serializing all the data
-// into one huge JS string. Check the actual encoded size as pieces are added.
-async function problemPayload(problem) {
-  const {cases,...metadata}=problem;
-  const parts=[];
-  let size=0;
-  function append(value) {
-    const part=new Blob([value]);
-    size+=part.size;
-    if(size>MAX_BODY_BYTES)throw new Error('整题请求超过 512 MiB（含 JSON 编码开销），请减少数据量');
-    parts.push(part);
-  }
-  append(JSON.stringify(metadata).slice(0,-1)+',"cases":[');
-  for(const [i,testCase] of cases.entries()){
-    if(i)append(',');
-    append(JSON.stringify({name:testCase.name,weight:testCase.weight}).slice(0,-1));
-    for(const key of ['input','output']){
-      append(',"'+key+'":');
-      append(JSON.stringify(testCase[key]));
-    }
-    append('}');
-    // Give the browser a chance to paint while assembling a large request.
-    if((i+1)%4===0)await new Promise(resolve=>setTimeout(resolve,0));
-  }
-  append(']}');
-  return new Blob(parts,{type:'application/json'});
-}
 $('#problem-form').onsubmit=e=>{
   e.preventDefault();
   const form=e.target;
-  const p={cases:editingCases};
+  const cases=editingCases;
+  const reference=value=>typeof value==='string'?value:{ref:value.ref};
+  const p={cases:cases.map(c=>({name:c.name,weight:c.weight,input:reference(c.input),output:reference(c.output)}))};
   for(const key of ['id','title','mode','checker','io_mode','input_file','output_file'])p[key]=form.elements[key].value;
   for(const key of ['time_ms','memory_mb','score'])p[key]=Number(form.elements[key].value);
   const contestId=state.contest.id;
-  return problemTask('正在准备并保存测试数据…',async()=>{
-    await new Promise(resolve=>setTimeout(resolve,0));
-    const payload=await problemPayload(p);
-    if(contestId!==state.contest.id || p.cases!==editingCases)throw new Error('比赛或题目已切换，请重新编辑');
-    await api('/api/problem',payload);
+  return problemTask('正在保存题目配置…',async()=>{
+    if(contestId!==state.contest.id || cases!==editingCases)throw new Error('比赛或题目已切换，请重新编辑');
+    await api('/api/problem',p);
     $('#problem-dialog').close();
     await refresh();
     toast('题目已保存');
@@ -232,10 +211,13 @@ async function readFileBytes(file,max) {
   if(file.size>max)throw new Error(`${file.name} 超过 ${max/1024**2} MiB 的单文件限制`);
   return new Uint8Array(await file.arrayBuffer());
 }
-async function readText(file,max=MAX_FILE_BYTES) {
-  const buffer=await readFileBytes(file,max);
-  try{return new TextDecoder('utf-8',{fatal:true}).decode(buffer);}
-  catch(e){throw new Error(`${file.name} 不是有效 UTF-8 文本，请转换编码后导入`);}
+async function uploadTestData(file,contestId) {
+  if(file.size>MAX_FILE_BYTES)throw new Error(`${file.name} 超过 64 MiB 的单文件限制`);
+  if(contestId!==state.contest.id)throw new Error('比赛已切换，请重新导入测试数据');
+  const response=await fetch('/api/testdata',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-CCR-Token':state.token,'X-Contest-ID':contestId},body:file});
+  const result=await response.json();
+  if(!response.ok)throw new Error(`${file.name}：${result.error||'导入失败'}`);
+  return result;
 }
 async function readSourceText(file) {
   const max=1024**2;
@@ -264,8 +246,8 @@ $('#data-input').onchange=e=>{
   if(!files.length)return;
   return problemTask('正在检查所选文件…',async()=>{
     const cases=editingCases;
+    const contestId=state.contest.id;
     const pairs=new Map();
-    let totalBytes=0;
     for(const file of files){
       const match=file.name.match(/^(.*)\.(in|out|ans)$/i);
       if(!match)continue;
@@ -274,16 +256,12 @@ $('#data-input').onchange=e=>{
       const pair=pairs.get(name)||{name,weight:1};
       if(pair[key]!==undefined)throw new Error(`重复文件：${name} 的 ${key}`);
       if(file.size>MAX_FILE_BYTES)throw new Error(`${file.name} 超过 64 MiB 的单文件限制`);
-      totalBytes+=file.size;
       pair[key]=file;
       pairs.set(name,pair);
     }
     const next=[...pairs.values()].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
     if(!next.length)throw new Error('请选择 .in 与 .out 或 .ans 文件');
     if(cases.length+next.length>MAX_CASES)throw new Error('每题最多 500 个测试点');
-    // UTF-8/JSON encoding can only add overhead to these character counts.
-    const existingChars=cases.reduce((sum,c)=>sum+c.input.length+c.output.length,0);
-    if(totalBytes+existingChars>MAX_BODY_BYTES)throw new Error('测试数据总量超过 512 MiB，请减少本题数据量');
     const names=new Set(cases.map(c=>c.name.trim()));
     for(const pair of next){
       if(!pair.input||!pair.output)throw new Error(`测试点 ${pair.name} 缺少输入或答案`);
@@ -294,15 +272,15 @@ $('#data-input').onchange=e=>{
     }
     for(const [i,pair] of next.entries()){
       for(const key of ['input','output']){
-        problemStatus(`正在读取第 ${i+1} / ${next.length} 组：${pair[key].name}`);
-        pair[key]=await readText(pair[key]);
+        problemStatus(`正在导入第 ${i+1} / ${next.length} 组：${pair[key].name}`);
+        pair[key]=await uploadTestData(pair[key],contestId);
       }
     }
-    if(cases!==editingCases || !$('#problem-dialog').open)return;
+    if(contestId!==state.contest.id || cases!==editingCases || !$('#problem-dialog').open)return;
     // Commit the batch only after every file has been validated.
     editingCases.push(...next);
     renderCases();
-    problemStatus(`已读取 ${next.length} 个测试点，保存题目后生效`);
+    problemStatus(`已导入 ${next.length} 个测试点，保存题目后生效`);
   });
 };
 $('#import-folder').onclick=()=>$('#folder-input').click();
@@ -335,7 +313,13 @@ $('#start-run').onclick=safe(async()=>{$('#start-run').disabled=true;try{const r
 $('#refresh').onclick=safe(async()=>{await refresh();if(currentRun)await loadRun(currentRun.id);toast('已刷新');});
 $('#run-select').onchange=safe(async e=>{if(e.target.value)await loadRun(e.target.value);});
 $('#cancel-run').onclick=safe(async()=>{await api('/api/cancel',{});toast('正在停止评测并清理运行进程');schedulePoll();});
-async function loadRun(id) { currentRun=await api('/api/run/'+id);renderRun(currentRun);if(state.active)schedulePoll(); }
+let runRequest=0;
+async function loadRun(id) {
+  const request=++runRequest, contestId=state.contest.id;
+  const run=await api('/api/run/'+id);
+  if(request!==runRequest || contestId!==state.contest.id)return;
+  currentRun=run;renderRun(run);if(state.active)schedulePoll();
+}
 function renderRun(run) {
   $('#run-select').value=run.id;$('#run-status').textContent=labels[run.status]||run.status;
   $('#cancel-run').classList.toggle('hidden',run.status!=='RUNNING'||state.active!==run.id);
@@ -345,7 +329,15 @@ function renderRun(run) {
   const rows=run.students.map(student=>{const results=run.results[student]||{};return {student,results,total:Math.round(Object.values(results).reduce((n,r)=>n+r.score,0)*100)/100};}).sort((a,b)=>b.total-a.total||a.student.localeCompare(b.student));
   let last=null,rank=0;
   $('#scores-table').innerHTML=`<table><thead><tr><th>排名</th><th>学生</th>${run.problems.map(p=>`<th>${esc(p.title)} <span class="muted">/ ${p.score}</span></th>`).join('')}<th>总分${run.status==='DONE'?'':'（当前）'}</th></tr></thead><tbody>${rows.map((r,i)=>{if(r.total!==last)rank=i+1;last=r.total;return `<tr><td>${String(rank).padStart(2,'0')}</td><td>${esc(r.student)}</td>${run.problems.map((p,j)=>{const result=r.results[p.id];return `<td>${result?`<button class="score ${result.status==='AC'?'':'bad'}" data-result="${i},${j}">${result.score} <small>${result.status==='AC'?'AC':result.status==='PARTIAL'?'部分/未通过':esc(result.status)}</small></button>`:'<span class="muted">等待评测</span>'}</td>`;}).join('')}<td><strong>${r.total}</strong></td></tr>`;}).join('')}</tbody></table>`;
-  document.querySelectorAll('[data-result]').forEach(x=>x.onclick=()=>{const [i,j]=x.dataset.result.split(',').map(Number);showDetail(rows[i].student,run.problems[j],rows[i].results[run.problems[j].id]);});
+  document.querySelectorAll('[data-result]').forEach(x=>x.onclick=safe(async()=>{
+    const [i,j]=x.dataset.result.split(',').map(Number), student=rows[i].student, problem=run.problems[j];
+    const contestId=state.contest.id;
+    x.disabled=true;
+    try {
+      const result=await api('/api/run/'+run.id+'/result?'+new URLSearchParams({student,problem:problem.id}));
+      if(contestId===state.contest.id && currentRun?.id===run.id && !$('#detail-dialog').open)showDetail(student,problem,result);
+    } finally {x.disabled=false;}
+  }));
 }
 function showDetail(student,problem,result) {
   $('#detail-title').textContent=`${student} · ${problem.title}`;
@@ -355,5 +347,32 @@ function showDetail(student,problem,result) {
   $('#detail-body').insertAdjacentHTML('beforeend',`<section class="source-section"><h3>对应代码 · ${esc(problem.id)}.cpp</h3>${result.source!=null?`<p class="small muted">${esc(sourceNote)}</p><pre class="source-code"><code>${esc(result.source)}</code></pre>`:`<p class="muted">${result.status==='MISSING'?'本次评测未提交源码。':'这条旧记录未保存源码，当前提交中也没有可显示的代码。'}</p>`}</section>`);
   $('#detail-dialog').showModal();
 }
-function schedulePoll(){clearTimeout(timer);timer=setTimeout(safe(async()=>{if(currentRun)await loadRun(currentRun.id);const previous=state.active;await refresh();if(previous&&!state.active){if(currentRun)await loadRun(currentRun.id);toast('评测已结束');}if(state.active)schedulePoll();}),1200);}
+function schedulePoll(){
+  clearTimeout(timer);
+  if(!state?.active)return;
+  timer=setTimeout(async()=>{
+    const previous=state.active, contestId=state.contest.id;
+    const selected=currentRun?.id===previous?previous:'';
+    try {
+      const progress=await api('/api/progress?'+new URLSearchParams({run:selected,completed:currentRun?.completed??''}));
+      if(contestId!==state.contest.id || previous!==state.active)return;
+      state.active=progress.active;
+      if(progress.run && currentRun?.id===progress.run.id){
+        currentRun=progress.run;
+        renderRun(currentRun);
+      }else if(progress.progress && selected && currentRun?.id===selected && currentRun.completed===progress.progress.completed){
+        const changed=currentRun.status!==progress.progress.status;
+        Object.assign(currentRun,progress.progress);
+        if(changed)renderRun(currentRun);
+        else $('#progress-text').textContent=`${currentRun.completed} / ${currentRun.total} 份已处理${currentRun.current?' · '+currentRun.current:''}`;
+      }
+      if(previous&&!state.active){
+        await refresh();
+        if(currentRun)await loadRun(currentRun.id);
+        toast('评测已结束');
+      }
+    } catch(error){toast(error.message,true);}
+    finally {if(state.active)schedulePoll();}
+  },1200);
+}
 refresh().catch(error=>toast('无法连接本地服务：'+error.message,true));

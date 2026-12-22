@@ -1,6 +1,7 @@
 import math
 import re
 from pathlib import PurePosixPath
+from .assets import MAX_TEST_FILE, MAX_SOURCE_FILE
 
 
 def number(value, low, high, label, integer=False):
@@ -39,13 +40,19 @@ def problem(body):
         if name in seen:
             raise ValueError('测试点名称重复：' + name)
         seen.add(name)
+        data = {}
         for key in ('input', 'output'):
-            if not isinstance(case.get(key), str) or len(case[key].encode('utf-8')) > 64 * 1024**2:
+            value = case.get(key)
+            if isinstance(value, dict) and isinstance(value.get('ref'), str) and re.fullmatch(r'[0-9a-f]{64}', value['ref']):
+                data[key] = {'ref': value['ref']}
+            elif isinstance(value, str) and len(value.encode('utf-8')) <= MAX_TEST_FILE:
+                data[key] = value
+            else:
                 raise ValueError('测试数据须为 UTF-8 文本，单文件不超过 64 MiB')
-        out.append(dict(name=name, input=case['input'], output=case['output'],
+        out.append(dict(name=name, **data,
                         weight=number(case.get('weight', 1), 1, 10000, '权重', True)))
     checker = body.get('checker', '')
-    if not isinstance(checker, str) or len(checker.encode('utf-8')) > 1024**2:
+    if not isinstance(checker, str) or len(checker.encode('utf-8')) > MAX_SOURCE_FILE:
         raise ValueError('SPJ 源码过大')
     if mode in ('spj', 'testlib') and not checker.strip():
         raise ValueError('SPJ 模式需要 C++ checker 源码')
@@ -99,7 +106,7 @@ def submissions(files, problem_ids, layout="auto", strict_unknown=True):
             raise ValueError('同一次导入存在重复提交：' + student + '/' + ident)
         seen.add(key)
         source = item.get('source')
-        if not isinstance(source, str) or len(source.encode('utf-8')) > 1024**2:
+        if not isinstance(source, str) or len(source.encode('utf-8')) > MAX_SOURCE_FILE:
             raise ValueError('源码须为 UTF-8 文本且不超过 1 MiB')
         rows.append(dict(student=student, problem=ident, source=source))
     return rows

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """算法竞赛离线评测的本地 HTTP 服务。"""
 import argparse
+import fcntl
 import json
 import os
 import secrets
@@ -12,14 +13,15 @@ import webbrowser
 import psutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from judge.contests import Contests
 from judge import validation
 from judge import APP_NAME, APP_VERSION
 from judge.engine import judge_one
 from judge.exports import csv_bytes, xlsx_bytes
-from judge.storage import Store, now
+from judge.storage import now
+from judge.assets import MAX_TEST_FILE
 
 ROOT = Path(__file__).resolve().parent
 MAX_BODY = 512 * 1024**2
@@ -28,7 +30,19 @@ MAX_BODY = 512 * 1024**2
 class Service:
     def __init__(self, data, compiler):
         data.mkdir(parents=True, exist_ok=True)
-        self.contests = Contests(data)
+        # An alternate port must not permit another service to migrate or
+        # recover interrupted runs in the same data directory concurrently.
+        self.data_lock = (data / '.service.lock').open('a+b')
+        try:
+            fcntl.flock(self.data_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            self.data_lock.close()
+            raise ValueError('当前数据目录已有评测服务在运行，请先退出该服务') from None
+        try:
+            self.contests = Contests(data)
+        except BaseException:
+            self.data_lock.close()
+            raise
         self.store = self.contests.stores[self.contests.current()['id']]
         self.compiler = shutil.which(compiler)
         self.token = secrets.token_urlsafe(32)
@@ -41,6 +55,9 @@ class Service:
             self.memory_scope = 'tree'
         except (psutil.Error, OSError):
             self.memory_scope = 'process'
+
+    def close(self):
+        self.data_lock.close()
 
     def change_contest(self, action, body):
         with self.lock:
@@ -68,51 +85,41 @@ class Service:
                        problems=problems, students=sorted(set(r['student'] for r in submissions)),
                        results={}, completed=0, total=0, current='', message='')
             run['total'] = len(run['students']) * len(problems)
+            self.store.create_run(run)
             self.active = run['id']
             self.cancel.clear()
-            self.store.save_run(run)
-            self.worker = threading.Thread(target=self.evaluate, args=(run, submissions), daemon=True)
+            self.worker = threading.Thread(target=self.evaluate, args=(self.store, run, submissions), daemon=True)
             self.worker.start()
-            return run
+            return self.store.run(run['id'], summary=True)
 
-    def evaluate(self, run, submissions):
-        sources = {(r['student'], r['problem']): r['source'] for r in submissions}
+    def evaluate(self, store, run, submissions):
+        sources = {(r['student'], r['problem']): r['source_ref'] for r in submissions}
+        ident = run['id']
+        status, message = 'DONE', ''
         try:
             for student in run['students']:
                 for problem in run['problems']:
                     if self.cancel.is_set():
                         break
-                    run['current'] = student + ' / ' + problem['id']
-                    self.store.save_run(run)
-                    result = judge_one(problem, sources.get((student, problem['id'])),
-                                       self.compiler, self.cancel)
-                    result['source'] = sources.get((student, problem['id']))
+                    store.set_current(ident, student + ' / ' + problem['id'])
+                    ref = sources.get((student, problem['id']))
+                    source = store.assets.read_text('source', ref) if ref is not None else None
+                    result = judge_one(problem, source, self.compiler, self.cancel, assets=store.assets)
+                    result['source_ref'] = ref
                     result['source_origin'] = 'snapshot'
-                    run['results'].setdefault(student, {})[problem['id']] = result
-                    run['completed'] += 1
-                    self.store.save_run(run)
+                    store.save_result(ident, student, problem['id'], result)
                 if self.cancel.is_set():
                     break
-            run['status'] = 'CANCELLED' if self.cancel.is_set() else 'DONE'
+            status = 'CANCELLED' if self.cancel.is_set() else 'DONE'
         except Exception as exc:
             traceback.print_exc()
-            run.update(status='ERROR', message=str(exc))
+            status, message = 'ERROR', str(exc)
         finally:
-            run.update(finished=now(), current='')
-            self.store.save_run(run)
-            with self.lock:
-                self.active = None
-
-
-def public_run(run, store=None):
-    if store is not None:
-        current = {(r['student'], r['problem']): r['source'] for r in store.submissions()}
-        for student, results in run['results'].items():
-            for ident, result in results.items():
-                if 'source' not in result:
-                    result['source'] = None if result['status'] == 'MISSING' else current.get((student, ident))
-                    result['source_origin'] = 'current' if result['source'] is not None else 'unavailable'
-    return {**run, 'problems': [{k: p[k] for k in ('id', 'title', 'score')} for p in run['problems']]}
+            try:
+                store.update_run(ident, status, now(), '', message)
+            finally:
+                with self.lock:
+                    self.active = None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -154,6 +161,8 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self):
+        if urlsplit(self.path).path == '/api/testdata':
+            return self.download_testdata()
         with self.service.lock:
             self.handle_get()
 
@@ -167,23 +176,39 @@ class Handler(BaseHTTPRequestHandler):
             mime = {'/': 'text/html', '/app.js': 'text/javascript', '/style.css': 'text/css'}[path]
             return self.send((ROOT / 'web' / filename).read_bytes(), content_type=mime + '; charset=utf-8')
         if path == '/api/state':
-            runs = [{k: run[k] for k in ('id', 'created', 'status', 'completed', 'total')}
-                    for run in self.service.store.runs()]
-            submissions = [{k: row[k] for k in ('student', 'problem')}
-                           for row in self.service.store.submissions()]
-            return self.send(dict(problems=self.service.store.problem_summaries(), submissions=submissions,
-                                  contests=self.service.contests.list(), contest=self.service.contests.current(), runs=runs, active=self.service.active, compiler=self.service.compiler,
+            return self.send(dict(problems=self.service.store.problem_summaries(), submissions=self.service.store.submission_summaries(),
+                                  contests=self.service.contests.list(), contest=self.service.contests.current(), runs=self.service.store.runs(), active=self.service.active, compiler=self.service.compiler,
                                   token=self.service.token, platform=os.sys.platform, memory_scope=self.service.memory_scope))
         requested = [self.headers.get('X-Contest-ID'), parse_qs(url.query).get('contest', [None])[0]]
         if any(ident and ident != self.service.contests.current()['id'] for ident in requested):
             return self.send({'error': '当前比赛已切换，请刷新页面'}, 409)
         if path == '/api/problem':
             ident = parse_qs(url.query).get('id', [''])[0]
-            problem = self.service.store.problem(ident)
-            return self.send(problem if problem else {'error': '题目不存在'}, 200 if problem else 404)
+            try:
+                problem = self.service.store.editor_problem(ident)
+                return self.send(problem if problem else {'error': '题目不存在'}, 200 if problem else 404)
+            except (ValueError, OSError) as exc:
+                return self.send({'error': str(exc)}, 400)
+        if path == '/api/progress':
+            query = parse_qs(url.query)
+            ident = query.get('run', [''])[0]
+            progress = self.service.store.progress(ident) if ident else None
+            changed = progress and str(progress['completed']) != query.get('completed', [''])[0]
+            return self.send(dict(active=self.service.active, progress=progress,
+                                  run=self.service.store.run(ident, summary=True) if changed else None))
         if path.startswith('/api/run/'):
-            run = self.service.store.run(path.rsplit('/', 1)[-1])
-            return self.send(public_run(run, self.service.store) if run else {'error': '记录不存在'}, 200 if run else 404)
+            parts = path.split('/')
+            ident = parts[3]
+            if len(parts) == 5 and parts[4] == 'result':
+                query = parse_qs(url.query)
+                try:
+                    result = self.service.store.result_detail(ident, query.get('student', [''])[0], query.get('problem', [''])[0])
+                    return self.send(result if result is not None else {'error': '评测明细不存在'}, 200 if result is not None else 404)
+                except (OSError, ValueError) as exc:
+                    return self.send({'error': str(exc)}, 400)
+            if len(parts) == 4:
+                run = self.service.store.run(ident, summary=True)
+                return self.send(run if run else {'error': '记录不存在'}, 200 if run else 404)
         if path == '/api/export':
             query = parse_qs(url.query)
             run = self.service.store.run(query.get('run', [''])[0])
@@ -195,8 +220,60 @@ class Handler(BaseHTTPRequestHandler):
         return self.send({'error': '不存在的页面'}, 404)
 
     def do_POST(self):
+        if urlsplit(self.path).path == '/api/testdata':
+            return self.upload_testdata()
         with self.service.lock:
             self.handle_post()
+
+    def download_testdata(self):
+        if not self.guard():
+            return
+        query = parse_qs(urlsplit(self.path).query)
+        try:
+            with self.service.lock:
+                requested = [self.headers.get('X-Contest-ID'), query.get('contest', [None])[0]]
+                if any(ident and ident != self.service.contests.current()['id'] for ident in requested):
+                    return self.send({'error': '当前比赛已切换，请刷新页面'}, 409)
+                file = self.service.store.assets.path('testdata', query.get('ref', [''])[0])
+            return self.send_testdata(file, query.get('filename', ['testdata.txt'])[0])
+        except (ValueError, OSError) as exc:
+            return self.send({'error': str(exc)}, 404)
+
+    def send_testdata(self, path, filename):
+        with path.open('rb') as source:
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Length', str(path.stat().st_size))
+            self.send_header('Content-Disposition', "attachment; filename=\"testdata.txt\"; filename*=UTF-8''" + quote(filename, safe=''))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.end_headers()
+            try:
+                shutil.copyfileobj(source, self.wfile, length=1024**2)
+            except OSError:
+                self.close_connection = True
+
+    def upload_testdata(self):
+        if not self.guard(mutation=True):
+            return
+        try:
+            length = int(self.headers.get('Content-Length', '-1'))
+            if not 0 <= length <= MAX_TEST_FILE:
+                raise ValueError('测试数据单文件不超过 64 MiB')
+            contest = self.headers.get('X-Contest-ID')
+            with self.service.lock:
+                if contest != self.service.contests.current()['id']:
+                    return self.send({'error': '当前比赛已切换，请重新导入'}, 409)
+                store = self.service.store
+            # Uploads are immutable. Do not hold the service lock while a
+            # large file streams into the selected contest's file store.
+            result = store.assets.upload(self.rfile, length)
+            with self.service.lock:
+                if contest != self.service.contests.current()['id']:
+                    return self.send({'error': '当前比赛已切换，请重新导入'}, 409)
+            return self.send(result)
+        except (ValueError, OSError) as exc:
+            return self.send({'error': str(exc)}, 400)
 
     def handle_post(self):
         if not self.guard(mutation=True):
@@ -231,7 +308,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.service.store.import_submissions(rows)
                 return self.send({'ok': True, 'count': len(rows)})
             if path == '/api/run':
-                return self.send(public_run(self.service.start()))
+                return self.send(self.service.start())
             if path == '/api/cancel':
                 self.service.cancel.set()
                 return self.send({'ok': True})
@@ -266,7 +343,10 @@ def main():
     parser.add_argument('--compiler', default='clang++')
     parser.add_argument('--no-browser', action='store_true')
     args = parser.parse_args()
-    service = Service(args.data_dir.resolve(), args.compiler)
+    try:
+        service = Service(args.data_dir.resolve(), args.compiler)
+    except ValueError as exc:
+        raise SystemExit('启动失败 ' + str(exc)) from None
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     server.service = service
     url = 'http://127.0.0.1:' + str(server.server_port)
@@ -284,6 +364,8 @@ def main():
         if service.worker:
             service.worker.join(timeout=10)
         server.server_close()
+        if not service.worker or not service.worker.is_alive():
+            service.close()
 
 
 if __name__ == '__main__':

@@ -4,7 +4,7 @@
 <style>
 *{box-sizing:border-box}body{background:#f4f6f0;color:#203b34;font:16px/1.78 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;margin:0}main{width:min(960px,96%);margin:28px auto}header,section{background:white;border:1px solid #dae5dc;border-radius:16px;padding:28px 40px;margin:0 0 20px}header{background:#174e40;color:white}header p{color:#e4f1e9}nav{display:flex;flex-wrap:wrap;gap:10px 24px}a{color:#12604a;text-underline-offset:4px}nav a{color:white}h1,h2,h3{line-height:1.4;margin:0 0 12px}h1{font-size:clamp(25px,4vw,36px);margin:12px 0}h2{font-size:23px}h3{margin-top:22px;font-size:17px}p,ol,ul{margin:8px 0 14px}ol,ul{padding-left:24px}li{margin:6px 0}small{letter-spacing:1.3px}b,th{color:#125742}code,pre{font:0.93em/1.6 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;background:#edf4ef;border-radius:5px;padding:2px 5px}pre{white-space:pre-wrap;margin:10px 0;padding:14px 18px}aside{border-left:4px solid #5b9671;background:#f0f6ee;padding:12px 18px;margin:15px 0}table{width:100%;border-collapse:collapse;font-size:.94em}th,td{padding:10px;text-align:left;border-bottom:1px solid #dae5dc;vertical-align:top;overflow-wrap:anywhere}th{background:#edf4ef}tr td:first-child{width:27%}footer{padding:4px 10px 24px;text-align:center;font-size:13px;color:#496357}@media(max-width:640px){section,header{padding:20px 15px}body{font-size:14px}th,td{padding:8px 5px}}@page{size:A4;margin:16mm}@media print{body{font-size:10.5pt;background:white}main{width:100%;margin:0}header,section{color:#152d26;background:white;padding:0;border:0}header p{color:#152d26}nav,footer{display:none}h1{font-size:20pt}h2{font-size:16pt}h3{font-size:12pt}section:not(:first-of-type){break-before:page}h2,h3{break-after:avoid}tr,pre,aside{break-inside:avoid}}
 </style></head>
-<body><main id="top"><header><small>算法竞赛离线评测　 ·　macOS　 ·　v0.1.1　 ·　2026.12.22</small>
+<body><main id="top"><header><small>算法竞赛离线评测　 ·　macOS　 ·　v0.2.0　 ·　2026.12.22</small>
 <h1>离线部署与使用说明</h1><p>在老师的 Mac 上收齐学生 C++ 源码后统一评测。准备好 Python 和编译器后即可断网，使用时无需账号或云服务。每台电脑独立保存数据。</p>
 <nav><a href="#install">部署与自检</a><a href="#contest">组织比赛</a><a href="#score">判题与成绩</a><a href="#backup">备份与排错</a></nav></header>
 <section id="install"><h2>01　macOS 部署与启动</h2>
@@ -28,7 +28,7 @@ sh start.sh</pre>
 <ol><li>点击顶部<b>新建比赛</b>，输入名称。每场比赛的题目、顺序、源码与历史成绩单独保存。顶部下拉框切换比赛，旁边可重命名。评测中等待结束或先停止，再切换。</li>
 <li>在<b>题目与数据</b>中点<b>新建题目</b>。例如代号填 <code>sum</code>，名称填“两数之和”，设定满分、时间（毫秒）及内存（MiB）。代号与源码名大小写一致。保存后用 ↑ / ↓ 调整题序。</li>
 <li>选择输入输出方式。使用 <code>cin/cout</code>、<code>scanf/printf</code> 且不重定向时选<b>标准输入输出</b>。使用 <code>freopen</code> 时选<b>文件输入输出</b>，默认读 <code>sum.in</code>、写 <code>sum.out</code>，也可按题面修改。</li>
-<li>点<b>导入 .in / .out</b>，同时选中所有输入和答案文件。<code>01.in</code> 与 <code>01.out</code> 或 <code>01.ans</code> 自动配对。每题 1–500 点，UTF-8 文本，单文件上限 64 MiB，整题请求上限 512 MiB（含编码开销）。设置权重后点<b>保存题目</b>。</li></ol>
+<li>点<b>导入 .in / .out</b>，同时选中所有输入和答案文件。<code>01.in</code> 与 <code>01.out</code> 或 <code>01.ans</code> 自动配对。每题 1–500 点，UTF-8 文本，单文件上限 64 MiB。软件逐文件导入并显示进度，大文件只保留预览；可下载完整文件或替换。全部测试点导入后设置权重，再点<b>保存题目</b>，保存配置时通过文件引用复用已导入的数据。</li></ol>
 <h3>收齐学生源码</h3>
 <pre>submissions/
   张三/
@@ -55,11 +55,14 @@ sh start.sh</pre>
 <aside>本地进程以当前用户权限运行。请使用普通账户评测可信课堂源码和 checker。程序没有恶意代码隔离沙箱。内存采用采样，快速退出的程序可能存在峰值漏采，不同电脑的结果可能不同。</aside></section>
 <section id="backup"><h2>04　备份、迁移与常见问题</h2>
 <h3>复制比赛到另一台电脑</h3>
-<p>项目源码及部署包包含程序和示例。首次启动会在项目目录创建 <code>data</code>。成绩表无法还原测试点与学生代码，请备份整个数据目录，例如存入另一个位置或本项目的 <code>backups</code> 目录。</p>
+<p>项目源码及部署包包含程序和示例。首次启动会在项目目录创建 <code>data</code>。从 v0.2.0 起，每场比赛的测试点、源码及 checker 独立存放于对应的 <code>files</code> 目录，SQLite 数据库保存它们的引用及成绩。请备份整个 <code>data</code> 目录，包括数据库和全部文件，可存入另一个位置或本项目的 <code>backups</code> 目录。</p>
 <ol><li>等评测完成，按 Ctrl+C 关闭源电脑和目标电脑上的评测服务。确认窗口已退出。</li>
 <li>常规离线版请复制整个 <code>data</code> 文件夹。若从此前的本机预览迁移，请复制原项目下的 <code>work/preview-data</code> 文件夹，并把复制件重命名为 <code>data</code>。保留原件。</li>
-<li>把复制件放在目标 Mac 的项目目录中，与 <code>app.py</code> 同级。若已有 data，先另存备份，避免直接覆盖或混合两个目录。确认 <code>data/catalog.sqlite3</code>、<code>data/contest.sqlite3</code> 及已有的 <code>data/contests/</code> 均在正确层级。</li>
+<li>把复制件放在目标 Mac 的项目目录中，与 <code>app.py</code> 同级。若已有 data，先另存备份，避免直接覆盖或混合两个目录。确认 <code>data/catalog.sqlite3</code>、<code>data/contest.sqlite3</code>、<code>data/files/</code> 及已有的 <code>data/contests/</code> 均在正确层级（有数据的场次应包含各自的 files 目录）。</li>
 <li>启动目标电脑的服务，核对比赛名称、题目数和历史记录。升级软件也可按此方法把数据复制到新版解压目录。</li></ol>
+<h3>从 v0.1.x 升级</h3>
+<p>升级前先退出旧版服务并备份整个 <code>data</code> 目录。新版首次打开旧比赛时，会在对应比赛目录下的 <code>legacy-v1</code> 保存旧数据库备份，然后转换文件引用及评测记录，并压缩数据库。旧库较大时首次启动需要一定时间和额外的磁盘空间，终端会显示迁移进度。</p>
+<p>迁移完成后，核对比赛名称、题目、源码和历史成绩。需要恢复旧版时，关闭新版服务，使用备份的旧数据目录和对应旧版软件。请保持单个数据目录仅运行一个服务。</p>
 <h3>排查顺序</h3>
 <table><tr><th>现象</th><th>处理方式</th></tr>
 <tr><td>页面打不开</td><td>确认启动窗口仍在运行，使用 127.0.0.1。端口被占用时先关闭旧服务，或在命令行运行 <code>sh start.sh --port 8766</code>。同一数据目录只开一个实例。</td></tr>
@@ -67,5 +70,5 @@ sh start.sh</pre>
 <tr><td>WA / MISSING</td><td>核对答案配对、输入输出模式及文件名。文件模式缺少指定输出判 WA。MISSING 表示没有导入这道题的源码。</td></tr>
 <tr><td>TLE / MLE / RE / OLE</td><td>分别检查超时、内存超限、运行异常、输出过多。程序输出上限是 4 MiB，独立于测试数据上传限制。</td></tr>
 <tr><td>JE 或页面过期</td><td>JE 请核查 checker 的编译、参数顺序和返回码。页面过期时刷新并确认当前比赛，再重试。</td></tr></table></section>
-<footer>算法竞赛离线评测　·　v0.1.1　　<a href="#top">返回顶部</a>　　浏览器中按 ⌘P 可打印</footer>
+<footer>算法竞赛离线评测　·　v0.2.0　　<a href="#top">返回顶部</a>　　浏览器中按 ⌘P 可打印</footer>
 </main></body></html>
