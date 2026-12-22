@@ -4,6 +4,8 @@
 
 **当前版本 v0.1.1（开发中）**
 
+[GitHub 项目主页](https://github.com/zhongyuwei/offline-contest-judge)
+
 ## 快速开始
 
 1. 下载并完整解压本项目。Mac 需要 CPython 3.9 或更新版本、支持 C++17 的编译器（默认使用 Apple clang++）。可在联网时安装 Xcode Command Line Tools。
