@@ -1,0 +1,9 @@
+算法竞赛离线评测 / 第三方依赖声明
+本项目原创代码使用 MIT 许可证（LICENSE）。以下第三方组件适用各自的许可证。
+testlib 0.9.52  https://github.com/MikeMirzayanov/testlib  (judge/vendor/testlib.h)
+psutil 7.2.2  https://pypi.org/project/psutil/7.2.2/
+SHA-256 of original upstream packages:
+psutil-7.2.2-cp36-abi3-macosx_10_9_x86_64.whl ed0cace939114f62738d808fdcecd4c869222507e266e574799e9c0faa17d486
+psutil-7.2.2-cp36-abi3-macosx_11_0_arm64.whl 1a7b04c10f32cc88ab39cbf606e117fd74721c831c98a27dc04578deb0c16979
+testlib 的许可及版权声明保留在 judge/vendor/testlib.h。
+psutil 的许可证保留在各 macOS 架构对应的 psutil-7.2.2.dist-info/LICENSE。

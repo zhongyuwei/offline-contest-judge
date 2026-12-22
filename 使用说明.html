@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>算法竞赛离线评测 · 使用说明</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f6f0;color:#203b34;font:16px/1.78 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;margin:0}main{width:min(960px,96%);margin:28px auto}header,section{background:white;border:1px solid #dae5dc;border-radius:16px;padding:28px 40px;margin:0 0 20px}header{background:#174e40;color:white}header p{color:#e4f1e9}nav{display:flex;flex-wrap:wrap;gap:10px 24px}a{color:#12604a;text-underline-offset:4px}nav a{color:white}h1,h2,h3{line-height:1.4;margin:0 0 12px}h1{font-size:clamp(25px,4vw,36px);margin:12px 0}h2{font-size:23px}h3{margin-top:22px;font-size:17px}p,ol,ul{margin:8px 0 14px}ol,ul{padding-left:24px}li{margin:6px 0}small{letter-spacing:1.3px}b,th{color:#125742}code,pre{font:0.93em/1.6 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;background:#edf4ef;border-radius:5px;padding:2px 5px}pre{white-space:pre-wrap;margin:10px 0;padding:14px 18px}aside{border-left:4px solid #5b9671;background:#f0f6ee;padding:12px 18px;margin:15px 0}table{width:100%;border-collapse:collapse;font-size:.94em}th,td{padding:10px;text-align:left;border-bottom:1px solid #dae5dc;vertical-align:top;overflow-wrap:anywhere}th{background:#edf4ef}tr td:first-child{width:27%}footer{padding:4px 10px 24px;text-align:center;font-size:13px;color:#496357}@media(max-width:640px){section,header{padding:20px 15px}body{font-size:14px}th,td{padding:8px 5px}}@page{size:A4;margin:16mm}@media print{body{font-size:10.5pt;background:white}main{width:100%;margin:0}header,section{color:#152d26;background:white;padding:0;border:0}header p{color:#152d26}nav,footer{display:none}h1{font-size:20pt}h2{font-size:16pt}h3{font-size:12pt}section:not(:first-of-type){break-before:page}h2,h3{break-after:avoid}tr,pre,aside{break-inside:avoid}}
+</style></head>
+<body><main id="top"><header><small>算法竞赛离线评测　 ·　macOS　 ·　v0.1.1　 ·　2026.12.22</small>
+<h1>离线部署与使用说明</h1><p>在老师的 Mac 上收齐学生 C++ 源码后统一评测。准备好 Python 和编译器后即可断网，使用时无需账号或云服务。每台电脑独立保存数据。</p>
+<nav><a href="#install">部署与自检</a><a href="#contest">组织比赛</a><a href="#score">判题与成绩</a><a href="#backup">备份与排错</a></nav></header>
+<section id="install"><h2>01　macOS 部署与启动</h2>
+<p>获取项目源码或后续发布的 macOS 安装包，在可写的普通文件夹中<b>完整解压</b>。项目内含 Apple Silicon 与 Intel Mac 对应的 psutil 依赖。</p>
+<h3>准备运行环境</h3>
+<ul><li>使用常规版 CPython 3.9 或更新版本（含 SQLite）。可运行 <code>python3 --version</code> 检查。</li>
+<li>默认使用 Apple clang++ 编译 C++17 代码。若尚未安装命令行开发工具，请联网在终端执行 <code>xcode-select --install</code>，完成安装后运行 <code>clang++ --version</code> 检查。</li>
+<li>预留足够磁盘空间存放比赛数据和备份。</li></ul>
+<h3>自检与启动</h3>
+<ol><li>在 Finder 中双击 <b>check.command</b>，看到“自检通过　2 / 2 AC　100 分”后按回车。</li>
+<li>双击 <b>start.command</b> 启动服务。</li></ol>
+<p>也可以在终端进入项目目录，依次执行下列命令。若 Finder 无法执行启动脚本，可以使用该方式。</p>
+<pre>sh start.sh --check
+sh start.sh</pre>
+<aside><b>运行时保持启动窗口打开。</b> 浏览器未自动打开时，访问 <a href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a>。这是本机地址，学生电脑无法通过它向老师电脑提交。建议使用 Chrome 或 Edge。评测结束后在启动窗口按 Ctrl+C 停止。重启电脑后再次运行启动脚本即可。</aside>
+<p>自检使用临时数据。每台 Mac 首次使用时都应先通过自检。若要迁移旧数据，先看第 04 节。</p></section>
+<section id="contest"><h2>02　从试评到正式比赛</h2>
+<h3>先用内置示例验收</h3>
+<p>在空白比赛首页点<b>载入示例比赛</b>，再点<b>开始批量评测</b>。预期张同学 100 分、李同学 50 分。点击 50 分可看到前两点 AC、第三点 WA。示例采用标准输入输出。若已有数据，请先新建一场“试评”。</p>
+<h3>创建自己的比赛</h3>
+<ol><li>点击顶部<b>新建比赛</b>，输入名称。每场比赛的题目、顺序、源码与历史成绩单独保存。顶部下拉框切换比赛，旁边可重命名。评测中等待结束或先停止，再切换。</li>
+<li>在<b>题目与数据</b>中点<b>新建题目</b>。例如代号填 <code>sum</code>，名称填“两数之和”，设定满分、时间（毫秒）及内存（MiB）。代号与源码名大小写一致。保存后用 ↑ / ↓ 调整题序。</li>
+<li>选择输入输出方式。使用 <code>cin/cout</code>、<code>scanf/printf</code> 且不重定向时选<b>标准输入输出</b>。使用 <code>freopen</code> 时选<b>文件输入输出</b>，默认读 <code>sum.in</code>、写 <code>sum.out</code>，也可按题面修改。</li>
+<li>点<b>导入 .in / .out</b>，同时选中所有输入和答案文件。<code>01.in</code> 与 <code>01.out</code> 或 <code>01.ans</code> 自动配对。每题 1–500 点，UTF-8 文本，单文件上限 64 MiB，整题请求上限 512 MiB（含编码开销）。设置权重后点<b>保存题目</b>。</li></ol>
+<h3>收齐学生源码</h3>
+<pre>submissions/
+  张三/
+    sum/sum.cpp
+    sort/sort.cpp
+  Alice Smith/
+    sum/sum.cpp</pre>
+<p>在<b>学生与源码</b>选择 CSP / NOIP 格式，点<b>导入学生文件夹</b>，选最外层 <code>submissions</code>。文件夹名可以是姓名、学号或考号。每个题目子目录与 .cpp 主文件名要和题目代号一致。上例需要先配置 sum、sort 两题。若是 <code>张三/sum.cpp</code>，改用“旧格式”。单人补交可使用“为单个学生导入 .cpp”。</p>
+<p>默认在扫描到未配置题目的 .cpp 文件时终止导入。取消勾选「扫描到未配置题目的 .cpp 时终止导入」后，自动跳过这些文件，仅导入已配置题目的源码。每批最多 2000 份，单份不超过 1 MiB。源码支持 UTF-8、GBK/GB18030 和带 BOM 的 UTF-16 编码，导入后统一转换成 UTF-8 保存。重名学生可在目录名前加学号。再次导入同名学生的同一道题会覆盖当前提交。仅提交部分题目的学生，缺题记 0 分。完全没有源码的学生不会出现在名单中。</p></section>
+<section id="score"><h2>03　评测、复核与导出</h2>
+<h3>选择比对方式</h3>
+<table><tr><th>比对方式</th><th>使用场景</th></tr>
+<tr><td>忽略空白</td><td>普通整数和字符串题。按空白拆分后逐项比较，1 与 1.0 仍不同。</td></tr>
+<tr><td>严格文本</td><td>对换行、空格有要求的题。统一 CRLF 与 LF 后逐字节比较。</td></tr>
+<tr><td>基础 C++ SPJ</td><td>粘贴 checker 源码，按输入、标准答案、学生输出传入文件路径。退出码 0 通过，1 错答，其余为 JE。示例在 <code>examples/checker.cpp</code>。</td></tr>
+<tr><td>Hydro / testlib</td><td>包内含 testlib.h。按输入、学生输出、标准答案传参。支持 quitf 判定通过或不通过，不支持 quitp 部分分。示例在 <code>examples/testlib-checker.cpp</code>。</td></tr></table>
+<h3>评测与计分</h3>
+<p>当前版本使用操作系统记录的 CPU 时间判定超时，并扣除 Python 启动器的 CPU 消耗。为防止程序睡眠或阻塞，实际耗时保护上限为时间限制的 2 倍与时间限制加 2 秒中的较大值。成绩明细同时显示 CPU 时间和实际耗时，较早的历史记录按其原有墙钟计时口径显示。进程结束计时与内存采样独立进行。</p>
+<p>确认当前比赛名称、题序和提交人数，回到<b>比赛概览</b>点<b>开始批量评测</b>。每次评测保存一轮记录。题目得分为满分乘以通过点权重占比，保留两位小数。例如三点权重 1、1、2，只通过前两点得 50%。总分为各题得分之和，同分并列。</p>
+<p>进入<b>成绩与明细</b>，选择评测轮次，点击某位学生的题目分数，查看逐点状态、时间、采样内存、诊断和对应代码。新记录显示当次源码。旧记录如果只有当前提交，界面会标注，代码可能与评测时不同。</p>
+<p><b>导出 CSV</b> 得到排名与各题得分。<b>导出 Excel</b> 得到成绩汇总及测试点明细两个工作表。生成文件不需要安装 Excel。发布前确认轮次已完成且没有 JE。建议按比赛名称和日期重命名下载文件。</p>
+<h3>用随包文件练习导入</h3>
+<p>新建一场空白比赛，添加 <code>sum</code>，导入 <code>examples/data/sum</code> 中的六个文件。使用文件输入输出，选择 <code>examples/csp-submissions</code> 按 CSP / NOIP 格式导入，预期 100 分。使用标准输入输出时可选 <code>examples/submissions</code> 按旧格式导入，权重按 1、1、2 配置即可复现内置示例。</p>
+<aside>本地进程以当前用户权限运行。请使用普通账户评测可信课堂源码和 checker。程序没有恶意代码隔离沙箱。内存采用采样，快速退出的程序可能存在峰值漏采，不同电脑的结果可能不同。</aside></section>
+<section id="backup"><h2>04　备份、迁移与常见问题</h2>
+<h3>复制比赛到另一台电脑</h3>
+<p>项目源码及部署包包含程序和示例。首次启动会在项目目录创建 <code>data</code>。成绩表无法还原测试点与学生代码，请备份整个数据目录，例如存入另一个位置或本项目的 <code>backups</code> 目录。</p>
+<ol><li>等评测完成，按 Ctrl+C 关闭源电脑和目标电脑上的评测服务。确认窗口已退出。</li>
+<li>常规离线版请复制整个 <code>data</code> 文件夹。若从此前的本机预览迁移，请复制原项目下的 <code>work/preview-data</code> 文件夹，并把复制件重命名为 <code>data</code>。保留原件。</li>
+<li>把复制件放在目标 Mac 的项目目录中，与 <code>app.py</code> 同级。若已有 data，先另存备份，避免直接覆盖或混合两个目录。确认 <code>data/catalog.sqlite3</code>、<code>data/contest.sqlite3</code> 及已有的 <code>data/contests/</code> 均在正确层级。</li>
+<li>启动目标电脑的服务，核对比赛名称、题目数和历史记录。升级软件也可按此方法把数据复制到新版解压目录。</li></ol>
+<h3>排查顺序</h3>
+<table><tr><th>现象</th><th>处理方式</th></tr>
+<tr><td>页面打不开</td><td>确认启动窗口仍在运行，使用 127.0.0.1。端口被占用时先关闭旧服务，或在命令行运行 <code>sh start.sh --port 8766</code>。同一数据目录只开一个实例。</td></tr>
+<tr><td>自检失败或 CE</td><td>核对 macOS 架构、Python 版本、项目文件完整性、目录写入权限和系统编译器。点击分数读编译报错，项目内兼容常用 bits/stdc++.h。GNU 专用扩展可能需要另外安装 GCC，再使用 <code>sh start.sh --compiler 编译器路径</code> 启动。</td></tr>
+<tr><td>WA / MISSING</td><td>核对答案配对、输入输出模式及文件名。文件模式缺少指定输出判 WA。MISSING 表示没有导入这道题的源码。</td></tr>
+<tr><td>TLE / MLE / RE / OLE</td><td>分别检查超时、内存超限、运行异常、输出过多。程序输出上限是 4 MiB，独立于测试数据上传限制。</td></tr>
+<tr><td>JE 或页面过期</td><td>JE 请核查 checker 的编译、参数顺序和返回码。页面过期时刷新并确认当前比赛，再重试。</td></tr></table></section>
+<footer>算法竞赛离线评测　·　v0.1.1　　<a href="#top">返回顶部</a>　　浏览器中按 ⌘P 可打印</footer>
+</main></body></html>
