@@ -166,6 +166,25 @@ class Store:
             position = existing[0] if existing else db.execute('SELECT COALESCE(MAX(position), -1)+1 FROM problems').fetchone()[0]
             db.execute('INSERT OR REPLACE INTO problems(id,body,position) VALUES (?,?,?)', (problem['id'], dump(frozen), position))
 
+    def add_imported_problems(self, batch):
+        """Append all validated problems or none. Never replace existing submissions."""
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            ids = {row[0] for row in db.execute('SELECT id FROM problems')}
+            for problem, _ in batch:
+                if problem['id'] in ids:
+                    raise ValueError('题目代号重复，请更换代号：' + problem['id'])
+                ids.add(problem['id'])
+            position = db.execute('SELECT COALESCE(MAX(position), -1)+1 FROM problems').fetchone()[0]
+            for offset, (problem, staged) in enumerate(batch):
+                refs = {value['ref'] for case in problem['cases'] for value in (case['input'], case['output'])
+                        if isinstance(value, dict)}
+                for ref in refs:
+                    self.assets.install(staged, ref)
+                frozen = self.freeze_problem(problem)
+                db.execute('INSERT INTO problems(id,body,position) VALUES (?,?,?)',
+                           (problem['id'], dump(frozen), position + offset))
+
     def reorder_problems(self, ids):
         if not isinstance(ids, list) or not all(isinstance(x, str) for x in ids):
             raise ValueError('题目顺序格式错误')

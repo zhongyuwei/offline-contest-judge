@@ -4,7 +4,7 @@
 <style>
 *{box-sizing:border-box}body{background:#f4f6f0;color:#203b34;font:16px/1.78 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;margin:0}main{width:min(960px,96%);margin:28px auto}header,section{background:white;border:1px solid #dae5dc;border-radius:16px;padding:28px 40px;margin:0 0 20px}header{background:#174e40;color:white}header p{color:#e4f1e9}nav{display:flex;flex-wrap:wrap;gap:10px 24px}a{color:#12604a;text-underline-offset:4px}nav a{color:white}h1,h2,h3{line-height:1.4;margin:0 0 12px}h1{font-size:clamp(25px,4vw,36px);margin:12px 0}h2{font-size:23px}h3{margin-top:22px;font-size:17px}p,ol,ul{margin:8px 0 14px}ol,ul{padding-left:24px}li{margin:6px 0}small{letter-spacing:1.3px}b,th{color:#125742}code,pre{font:0.93em/1.6 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;background:#edf4ef;border-radius:5px;padding:2px 5px}pre{white-space:pre-wrap;margin:10px 0;padding:14px 18px}aside{border-left:4px solid #5b9671;background:#f0f6ee;padding:12px 18px;margin:15px 0}table{width:100%;border-collapse:collapse;font-size:.94em}th,td{padding:10px;text-align:left;border-bottom:1px solid #dae5dc;vertical-align:top;overflow-wrap:anywhere}th{background:#edf4ef}tr td:first-child{width:27%}footer{padding:4px 10px 24px;text-align:center;font-size:13px;color:#496357}@media(max-width:640px){section,header{padding:20px 15px}body{font-size:14px}th,td{padding:8px 5px}}@page{size:A4;margin:16mm}@media print{body{font-size:10.5pt;background:white}main{width:100%;margin:0}header,section{color:#152d26;background:white;padding:0;border:0}header p{color:#152d26}nav,footer{display:none}h1{font-size:20pt}h2{font-size:16pt}h3{font-size:12pt}section:not(:first-of-type){break-before:page}h2,h3{break-after:avoid}tr,pre,aside{break-inside:avoid}}
 </style></head>
-<body><main id="top"><header><small>算法竞赛离线评测　 ·　macOS　 ·　v0.2.0　 ·　2026.12.22</small>
+<body><main id="top"><header><small>算法竞赛离线评测　 ·　macOS　 ·　v0.3.0　 ·　2026.12.26</small>
 <h1>离线部署与使用说明</h1><p>在老师的 Mac 上收齐学生 C++ 源码后统一评测。准备好 Python 和编译器后即可断网，使用时无需账号或云服务。每台电脑独立保存数据。</p>
 <nav><a href="#install">部署与自检</a><a href="#contest">组织比赛</a><a href="#score">判题与成绩</a><a href="#backup">备份与排错</a></nav></header>
 <section id="install"><h2>01　macOS 部署与启动</h2>
@@ -29,6 +29,15 @@ sh start.sh</pre>
 <li>在<b>题目与数据</b>中点<b>新建题目</b>。例如代号填 <code>sum</code>，名称填“两数之和”，设定满分、时间（毫秒）及内存（MiB）。代号与源码名大小写一致。保存后用 ↑ / ↓ 调整题序。</li>
 <li>选择输入输出方式。使用 <code>cin/cout</code>、<code>scanf/printf</code> 且不重定向时选<b>标准输入输出</b>。使用 <code>freopen</code> 时选<b>文件输入输出</b>，默认读 <code>sum.in</code>、写 <code>sum.out</code>，也可按题面修改。</li>
 <li>点<b>导入 .in / .out</b>，同时选中所有输入和答案文件。<code>01.in</code> 与 <code>01.out</code> 或 <code>01.ans</code> 自动配对。每题 1–500 点，UTF-8 文本，单文件上限 64 MiB。软件逐文件导入并显示进度，大文件只保留预览；可下载完整文件或替换。全部测试点导入后设置权重，再点<b>保存题目</b>，保存配置时通过文件引用复用已导入的数据。</li></ol>
+<h3 id="hydro">从 Hydro ZIP 导入题目</h3>
+<ol>
+<li>在 Hydro 下载题目包或测试数据包。在<b>题目与数据</b>点<b>导入 Hydro ZIP</b>，或将 ZIP 拖入该页面。可以同时选择多个压缩包，每个包可以包含多道题。直接使用下载的 ZIP 即可。</li>
+<li>核对预览中的题名、代号、测试点数、分值、时空限制、输入输出方式和比对器。可修改题名和代号，代号与学生源码文件名一致，区分大小写。<code>filename: sum</code> 会设置 <code>sum.in</code> 和 <code>sum.out</code>，修改代号后仍使用这两个文件名。</li>
+<li>点击<b>确认导入</b>，整批题目追加到当前比赛。代号冲突时修改标红的代号。任何一个包检查失败时，整批题目都暂缓保存。修正文件后重新选择即可。</li>
+</ol>
+<p>完整题目包读取 <code>problem.yaml</code> 和同目录下的 <code>testdata/config.yaml</code>。单独的测试数据包可在根目录放 <code>config.yaml</code> 和数据文件。也支持 <code>.yml</code>。没有配置时自动配对编号文件，例如 <code>1.in</code> 与 <code>1.out</code> 或 <code>1.ans</code>。默认每题 100 分、1000 ms、256 MiB，使用标准输入输出。导入后可在<b>编辑配置</b>中调整。测试点的时空限制留空时沿用题目设置。</p>
+<p>支持 <code>cases</code>、<code>sum</code> 求和分组及单点 <code>min</code>、<code>max</code> 分组。配置中的分值直接作为点权重，满分为各点分值之和。缺省分值按剩余分数均分，多出的分数依次给靠后的测试点。包内的独立 C++ checker 可使用 <code>testlib</code> 或 <code>hustoj</code>。请使用可信来源的题目包，评测时会编译并运行其中的 checker。</p>
+<p>每个 ZIP 上限 2 GiB，解压后的文件总量上限 4 GiB。每题最多 500 点，测试文件须为 UTF-8 文本，单个文件上限 64 MiB。请预留临时存储空间。暂不支持只有配置的包、交互题、捆绑计分、依赖分组、额外评测文件和 <code>quitp</code> 部分分。</p>
 <h3>收齐学生源码</h3>
 <pre>submissions/
   张三/
@@ -43,6 +52,8 @@ sh start.sh</pre>
 <table><tr><th>比对方式</th><th>使用场景</th></tr>
 <tr><td>忽略空白</td><td>普通整数和字符串题。按空白拆分后逐项比较，1 与 1.0 仍不同。</td></tr>
 <tr><td>严格文本</td><td>对换行、空格有要求的题。统一 CRLF 与 LF 后逐字节比较。</td></tr>
+<tr><td>Hydro 默认</td><td>保留行内空格与中间的空行，忽略行末空格、制表符及文件末尾的空行。缺少最后一个换行符也可通过。</td></tr>
+<tr><td>Hydro 严格</td><td>保留行末空格、制表符和空行。统一行尾的回车符，允许缺少最后一个换行符。</td></tr>
 <tr><td>基础 C++ SPJ</td><td>粘贴 checker 源码，按输入、标准答案、学生输出传入文件路径。退出码 0 通过，1 错答，其余为 JE。示例在 <code>examples/checker.cpp</code>。</td></tr>
 <tr><td>Hydro / testlib</td><td>包内含 testlib.h。按输入、学生输出、标准答案传参。支持 quitf 判定通过或不通过，不支持 quitp 部分分。示例在 <code>examples/testlib-checker.cpp</code>。</td></tr></table>
 <h3>评测与计分</h3>
@@ -70,5 +81,5 @@ sh start.sh</pre>
 <tr><td>WA / MISSING</td><td>核对答案配对、输入输出模式及文件名。文件模式缺少指定输出判 WA。MISSING 表示没有导入这道题的源码。</td></tr>
 <tr><td>TLE / MLE / RE / OLE</td><td>分别检查超时、内存超限、运行异常、输出过多。程序输出上限是 4 MiB，独立于测试数据上传限制。</td></tr>
 <tr><td>JE 或页面过期</td><td>JE 请核查 checker 的编译、参数顺序和返回码。页面过期时刷新并确认当前比赛，再重试。</td></tr></table></section>
-<footer>算法竞赛离线评测　·　v0.2.0　　<a href="#top">返回顶部</a>　　浏览器中按 ⌘P 可打印</footer>
+<footer>算法竞赛离线评测　·　v0.3.0　　<a href="#top">返回顶部</a>　　浏览器中按 ⌘P 可打印</footer>
 </main></body></html>

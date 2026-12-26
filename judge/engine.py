@@ -2,11 +2,36 @@ import sys
 import tempfile
 import shutil
 import re
+from io import BytesIO
+from itertools import zip_longest
 from pathlib import Path
 from .runner import execute, OUTPUT_LIMIT
 
 
+def hydro_lines(stream, strict):
+    # Hydro keeps internal whitespace and ignores a missing final newline.
+    # In default mode, empty lines are significant only before a later line.
+    empty = 0
+    for line in stream:
+        line = line.rstrip(b'\n').rstrip(b'\r')
+        if not strict and not line:
+            empty += 1
+            continue
+        for _ in range(empty):
+            yield b''
+        empty = 0
+        yield line if strict else line.rstrip(b' \t\r')
+
+
+def compare_hydro(actual, expected, strict):
+    actual_lines = hydro_lines(BytesIO(actual), strict)
+    expected_lines = hydro_lines(expected, strict)
+    return all(a == b for a, b in zip_longest(actual_lines, expected_lines))
+
+
 def compare(actual, expected, mode):
+    if mode in ('hydro', 'hydro_strict'):
+        return compare_hydro(actual, BytesIO(expected), mode == 'hydro_strict')
     if mode == 'exact':
         return actual.replace(b'\r\n', b'\n') == expected.replace(b'\r\n', b'\n')
     if mode == 'tokens':
@@ -16,6 +41,9 @@ def compare(actual, expected, mode):
 
 def compare_file(actual, expected_path, mode):
     """Compare a bounded contestant output against an on-disk answer."""
+    if mode in ('hydro', 'hydro_strict'):
+        with expected_path.open('rb') as expected:
+            return compare_hydro(actual, expected, mode == 'hydro_strict')
     if mode == 'exact':
         actual = actual.replace(b'\r\n', b'\n')
         offset, carry = 0, b''
@@ -96,8 +124,10 @@ def judge_one(problem, source, compiler, cancel, assets=None):
                 expected_path.write_text(case['output'], encoding='utf-8')
             if file_io:
                 shutil.copyfile(input_path, case_root / problem.get('input_file', problem['id'] + '.in'))
-            result = execute([exe], case_root, root / 'empty' if file_io else input_path, problem['time_ms'] / 1000,
-                             problem['memory_mb'], cancel, output_path=output_path, measure_cpu=measure_cpu)
+            time_ms = case.get('time_ms', problem['time_ms'])
+            memory_mb = case.get('memory_mb', problem['memory_mb'])
+            result = execute([exe], case_root, root / 'empty' if file_io else input_path, time_ms / 1000,
+                             memory_mb, cancel, output_path=output_path, measure_cpu=measure_cpu)
             status = result['status']
             message = result['stderr'].decode('utf-8', 'replace')[:2000]
             if status == 'TLE' and measure_cpu and result['timeout_reason'] == 'wall':

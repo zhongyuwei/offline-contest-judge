@@ -16,12 +16,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 from judge.contests import Contests
-from judge import validation
+from judge import validation, hydro
 from judge import APP_NAME, APP_VERSION
 from judge.engine import judge_one
 from judge.exports import csv_bytes, xlsx_bytes
 from judge.storage import now
-from judge.assets import MAX_TEST_FILE
 
 ROOT = Path(__file__).resolve().parent
 MAX_BODY = 512 * 1024**2
@@ -50,6 +49,7 @@ class Service:
         self.active = None
         self.cancel = threading.Event()
         self.worker = None
+        self.hydro_drafts = {}
         try:
             psutil.Process().children(recursive=True)
             self.memory_scope = 'tree'
@@ -57,7 +57,29 @@ class Service:
             self.memory_scope = 'process'
 
     def close(self):
+        self.discard_hydro(list(self.hydro_drafts))
         self.data_lock.close()
+
+    def discard_hydro(self, tokens):
+        for token in tokens:
+            draft = self.hydro_drafts.pop(token, None)
+            if draft:
+                draft.close()
+
+    def import_hydro(self, batches):
+        if not isinstance(batches, list) or not batches:
+            raise ValueError('请先选择 Hydro 题目包')
+        problems, tokens = [], []
+        for batch in batches:
+            token = batch.get('token')
+            draft = self.hydro_drafts.get(token)
+            if not draft or draft.store is not self.store or token in tokens:
+                raise ValueError('导入预览已失效，请重新选择 ZIP')
+            tokens.append(token)
+            problems.extend(draft.edited(batch.get('problems')))
+        self.store.add_imported_problems(problems)
+        self.discard_hydro(tokens)
+        return len(problems)
 
     def change_contest(self, action, body):
         with self.lock:
@@ -69,7 +91,10 @@ class Service:
                 self.contests.rename(body.get('name'))
             else:
                 self.contests.select(body.get('id'))
-            self.store = self.contests.stores[self.contests.current()['id']]
+            selected = self.contests.stores[self.contests.current()['id']]
+            if selected is not self.store:
+                self.discard_hydro(list(self.hydro_drafts))
+                self.store = selected
             return self.contests.current()
 
     def start(self):
@@ -220,8 +245,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.send({'error': '不存在的页面'}, 404)
 
     def do_POST(self):
-        if urlsplit(self.path).path == '/api/testdata':
-            return self.upload_testdata()
+        url = urlsplit(self.path)
+        if url.path in ('/api/testdata', '/api/hydro/preview'):
+            return self.upload_file(url)
         with self.service.lock:
             self.handle_post()
 
@@ -253,13 +279,11 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 self.close_connection = True
 
-    def upload_testdata(self):
+    def upload_file(self, url):
         if not self.guard(mutation=True):
             return
         try:
             length = int(self.headers.get('Content-Length', '-1'))
-            if not 0 <= length <= MAX_TEST_FILE:
-                raise ValueError('测试数据单文件不超过 64 MiB')
             contest = self.headers.get('X-Contest-ID')
             with self.service.lock:
                 if contest != self.service.contests.current()['id']:
@@ -267,10 +291,20 @@ class Handler(BaseHTTPRequestHandler):
                 store = self.service.store
             # Uploads are immutable. Do not hold the service lock while a
             # large file streams into the selected contest's file store.
-            result = store.assets.upload(self.rfile, length)
+            draft = None
+            if url.path == '/api/hydro/preview':
+                name = validation.plain(parse_qs(url.query).get('name', ['testdata.zip'])[0], '压缩包名称', 255)
+                draft = hydro.Draft(store, self.rfile, length, name)
+                result = dict(token=uuid.uuid4().hex, problems=draft.summaries)
+            else:
+                result = store.assets.upload(self.rfile, length)
             with self.service.lock:
-                if contest != self.service.contests.current()['id']:
+                if store is not self.service.store:
+                    if draft:
+                        draft.close()
                     return self.send({'error': '当前比赛已切换，请重新导入'}, 409)
+                if draft:
+                    self.service.hydro_drafts[result['token']] = draft
             return self.send(result)
         except (ValueError, OSError) as exc:
             return self.send({'error': str(exc)}, 400)
@@ -292,6 +326,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(self.service.change_contest(path.rsplit('/', 1)[-1], body))
             if path == '/api/problem':
                 self.service.store.save_problem(validation.problem(body))
+                return self.send({'ok': True})
+            if path == '/api/hydro/import':
+                return self.send({'count': self.service.import_hydro(body.get('batches'))})
+            if path == '/api/hydro/discard':
+                tokens = body.get('tokens')
+                if not isinstance(tokens, list) or not all(isinstance(t, str) for t in tokens):
+                    raise ValueError('导入预览标识格式错误')
+                self.service.discard_hydro(tokens)
                 return self.send({'ok': True})
             if path == '/api/problem/order':
                 self.service.store.reorder_problems(body.get('ids'))

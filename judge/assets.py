@@ -28,6 +28,17 @@ class Assets:
             raise ValueError('文件不存在或已损坏：' + ref)
         return path
 
+    def install(self, staged, ref):
+        """Publish a validated test file without copying it a second time."""
+        source = staged.path('testdata', ref)
+        target = self.location('testdata', ref)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(source, target)
+        except FileExistsError:
+            if self.path('testdata', ref).stat().st_size != source.stat().st_size:
+                raise ValueError('文件内容与引用不一致：' + ref)
+
     def put_text(self, kind, value):
         if not isinstance(value, str):
             raise ValueError('文件内容必须为文本')

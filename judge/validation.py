@@ -24,12 +24,17 @@ def plain(value, label, maximum=200):
     return value.strip()
 
 
-def problem(body):
-    ident = plain(body.get('id'), '题目代号', 40)
+def problem_id(value):
+    ident = plain(value, '题目代号', 40)
     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]*', ident):
         raise ValueError('题目代号须以英文字母开头，仅使用字母、数字、下划线或连字符')
+    return ident
+
+
+def problem(body):
+    ident = problem_id(body.get('id'))
     mode = body.get('mode', 'tokens')
-    if mode not in ('tokens', 'exact', 'spj', 'testlib'):
+    if mode not in ('tokens', 'exact', 'spj', 'testlib', 'hydro', 'hydro_strict'):
         raise ValueError('未知比对方式')
     cases = body.get('cases')
     if not isinstance(cases, list) or not 1 <= len(cases) <= 500:
@@ -49,8 +54,14 @@ def problem(body):
                 data[key] = value
             else:
                 raise ValueError('测试数据须为 UTF-8 文本，单文件不超过 64 MiB')
-        out.append(dict(name=name, **data,
-                        weight=number(case.get('weight', 1), 1, 10000, '权重', True)))
+        item = dict(name=name, **data, weight=number(case.get('weight', 1), 0, 10000, '权重', True))
+        if case.get('time_ms') is not None:
+            item['time_ms'] = number(case['time_ms'], 100, 30000, '测试点时间限制', True)
+        if case.get('memory_mb') is not None:
+            item['memory_mb'] = number(case['memory_mb'], 32, 2048, '测试点内存限制', True)
+        out.append(item)
+    if not sum(case['weight'] for case in out):
+        raise ValueError('测试点总权重须大于 0')
     checker = body.get('checker', '')
     if not isinstance(checker, str) or len(checker.encode('utf-8')) > MAX_SOURCE_FILE:
         raise ValueError('SPJ 源码过大')

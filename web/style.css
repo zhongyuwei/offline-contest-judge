@@ -10,3 +10,19 @@
 .import-option{display:flex;align-items:center;gap:8px;margin:12px 0 5px}.import-option input[type=checkbox]{width:auto;margin:0;accent-color:var(--green)}
 
 .brand-name{font-size:18px;line-height:1.25;letter-spacing:0;font-weight:650}.brand-icon{flex-shrink:0;font-size:24px}
+
+#hydro-dialog{width:min(920px,94vw)}
+#hydro-status.error{color:var(--red)}
+#hydro-list{display:grid;gap:12px}
+.hydro-item{border:1px solid var(--line);border-radius:8px;padding:14px 16px;background:#f8faf6}
+.hydro-item .fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:14px}
+.hydro-item p{margin:10px 0 0;font-size:12px;overflow-wrap:anywhere}
+.hydro-item input:invalid{border-color:var(--red)}
+.case-meta label:nth-child(n+3){width:120px}
+@media(max-width:700px){
+  .hydro-item .fields{grid-template-columns:1fr}
+  .case-meta{flex-wrap:wrap}
+  .case-meta label:first-child{min-width:45%}
+  #page-problems .heading{flex-wrap:wrap}
+  #page-problems .button-row{flex-direction:row}
+}

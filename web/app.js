@@ -2,6 +2,7 @@
 const $ = (selector) => document.querySelector(selector);
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let state = null, currentRun = null, editingCases = [], timer, toastTimer;
+const modeLabels = {tokens:'忽略空白 · 词元比对',exact:'严格文本比对',spj:'C++ SPJ',testlib:'Hydro / testlib SPJ',hydro:'Hydro 默认',hydro_strict:'Hydro 严格'};
 const labels = {RUNNING:'评测中',DONE:'评测完成',CANCELLED:'已停止',INTERRUPTED:'已中断',ERROR:'评测失败',QUEUED:'等待中'};
 function toast(message, error=false) { clearTimeout(toastTimer); $('#toast').textContent=message; $('#toast').className=error?'error':''; toastTimer=setTimeout(()=>$('#toast').classList.add('hidden'),6000); }
 async function api(path, body) {
@@ -34,7 +35,7 @@ async function refresh() {
   $('#start-run').disabled=!!state.active || !state.compiler || !state.problems.length || !students.length;
   $('#run-hint').textContent=state.active?'已有评测在后台运行，可在成绩页查看。':!state.compiler?'请先安装或配置 C++ 编译器。':(!state.problems.length || !students.length)?'配置题目并导入源码后即可开始。':'将评测全部学生与全部题目，缺交记为 0 分。';
   $('#load-demo').disabled=state.problems.length>0 || students.length>0;
-  $('#problem-list').innerHTML=state.problems.length?state.problems.map((p,i)=>`<article class="panel problem-card"><div class="code">${esc(p.id.toUpperCase())} / ${p.score} PTS</div><h2>${esc(p.title)}</h2><div class="problem-meta"><span>${p.time_ms} ms</span><span>${p.memory_mb} MiB</span><span>${p.case_count} 个测试点</span></div><p class="small">${p.io_mode==='file'?esc((p.input_file||p.id+'.in')+' → '+(p.output_file||p.id+'.out')):'标准输入输出'}</p><p class="small">${{tokens:'忽略空白 · 词元比对',exact:'严格文本比对',spj:'C++ SPJ',testlib:'Hydro / testlib SPJ'}[p.mode]}</p><div class="button-row"><button class="secondary" data-edit="${esc(p.id)}">编辑配置</button><button class="secondary" data-move="${i}" data-direction="-1" ${i===0?'disabled':''} aria-label="上移 ${esc(p.title)}">↑</button><button class="secondary" data-move="${i}" data-direction="1" ${i===state.problems.length-1?'disabled':''} aria-label="下移 ${esc(p.title)}">↓</button><button class="icon-button" data-delete="${esc(p.id)}" title="删除题目">×</button></div></article>`).join(''):'<div class="panel empty">还没有题目。点击「新建题目」，添加第一组测试数据。</div>';
+  $('#problem-list').innerHTML=state.problems.length?state.problems.map((p,i)=>`<article class="panel problem-card"><div class="code">${esc(p.id)} / ${p.score} PTS</div><h2>${esc(p.title)}</h2><div class="problem-meta"><span>${p.time_ms} ms</span><span>${p.memory_mb} MiB</span><span>${p.case_count} 个测试点</span></div><p class="small">${p.io_mode==='file'?esc((p.input_file||p.id+'.in')+' → '+(p.output_file||p.id+'.out')):'标准输入输出'}</p><p class="small">${modeLabels[p.mode]}</p><div class="button-row"><button class="secondary" data-edit="${esc(p.id)}">编辑配置</button><button class="secondary" data-move="${i}" data-direction="-1" ${i===0?'disabled':''} aria-label="上移 ${esc(p.title)}">↑</button><button class="secondary" data-move="${i}" data-direction="1" ${i===state.problems.length-1?'disabled':''} aria-label="下移 ${esc(p.title)}">↓</button><button class="icon-button" data-delete="${esc(p.id)}" title="删除题目">×</button></div></article>`).join(''):'<div class="panel empty">还没有题目。点击「新建题目」，添加第一组测试数据。</div>';
   document.querySelectorAll('[data-move]').forEach(x=>x.onclick=safe(async()=>{const ids=state.problems.map(p=>p.id);const i=Number(x.dataset.move),j=i+Number(x.dataset.direction);if(j<0||j>=ids.length)return;document.querySelectorAll('[data-move]').forEach(b=>b.disabled=true);[ids[i],ids[j]]=[ids[j],ids[i]];try{await api('/api/problem/order',{ids});toast('题目顺序已保存');}finally{await refresh();}}));
   document.querySelectorAll('[data-edit]').forEach(x=>x.onclick=safe(async()=>{
     const contestId=state.contest.id;
@@ -151,13 +152,27 @@ function renderCaseText(container, testCase, key, label) {
   };
 }
 function renderCases() {
-  $('#case-editor').innerHTML=editingCases.map((c,i)=>`<div class="case-row"><div class="case-meta"><label>测试点名称<input data-field="name" value="${esc(c.name)}" required maxlength="100"></label><label>权重<input data-field="weight" type="number" min="1" max="10000" step="1" value="${c.weight}" required></label><button type="button" class="icon-button" title="删除测试点">×</button></div><div class="case-texts"><div data-case-text="input"></div><div data-case-text="output"></div></div></div>`).join('');
+  $('#case-editor').innerHTML=editingCases.map(c=>`
+    <div class="case-row">
+      <div class="case-meta">
+        <label>测试点名称<input data-field="name" value="${esc(c.name)}" required maxlength="100"></label>
+        <label>权重<input data-field="weight" type="number" min="0" max="10000" step="1" value="${c.weight}" required></label>
+        <label>时间 / ms<input data-field="time_ms" type="number" min="100" max="30000" step="1" value="${c.time_ms??''}" placeholder="沿用题目"></label>
+        <label>内存 / MiB<input data-field="memory_mb" type="number" min="32" max="2048" step="1" value="${c.memory_mb??''}" placeholder="沿用题目"></label>
+        <button type="button" class="icon-button" title="删除测试点">×</button>
+      </div>
+      <div class="case-texts"><div data-case-text="input"></div><div data-case-text="output"></div></div>
+    </div>`).join('');
   $('#case-editor').querySelectorAll('.case-row').forEach((row,i)=>{
     const testCase=editingCases[i];
     const name=row.querySelector('[data-field="name"]');
     const weight=row.querySelector('[data-field="weight"]');
     name.oninput=()=>{testCase.name=name.value;};
     weight.oninput=()=>{testCase.weight=Number(weight.value);};
+    for(const key of ['time_ms','memory_mb']){
+      const field=row.querySelector('[data-field="'+key+'"]');
+      field.oninput=()=>{testCase[key]=field.value===''?undefined:Number(field.value);};
+    }
     row.querySelector('.icon-button').onclick=()=>{
       editingCases.splice(i,1);
       renderCases();
@@ -194,7 +209,7 @@ $('#problem-form').onsubmit=e=>{
   const form=e.target;
   const cases=editingCases;
   const reference=value=>typeof value==='string'?value:{ref:value.ref};
-  const p={cases:cases.map(c=>({name:c.name,weight:c.weight,input:reference(c.input),output:reference(c.output)}))};
+  const p={cases:cases.map(c=>({...c,input:reference(c.input),output:reference(c.output)}))};
   for(const key of ['id','title','mode','checker','io_mode','input_file','output_file'])p[key]=form.elements[key].value;
   for(const key of ['time_ms','memory_mb','score'])p[key]=Number(form.elements[key].value);
   const contestId=state.contest.id;
@@ -214,7 +229,10 @@ async function readFileBytes(file,max) {
 async function uploadTestData(file,contestId) {
   if(file.size>MAX_FILE_BYTES)throw new Error(`${file.name} 超过 64 MiB 的单文件限制`);
   if(contestId!==state.contest.id)throw new Error('比赛已切换，请重新导入测试数据');
-  const response=await fetch('/api/testdata',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-CCR-Token':state.token,'X-Contest-ID':contestId},body:file});
+  return uploadFile('/api/testdata',file,contestId);
+}
+async function uploadFile(path,file,contestId) {
+  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/octet-stream','X-CCR-Token':state.token,'X-Contest-ID':contestId},body:file});
   const result=await response.json();
   if(!response.ok)throw new Error(`${file.name}：${result.error||'导入失败'}`);
   return result;
@@ -283,6 +301,132 @@ $('#data-input').onchange=e=>{
     problemStatus(`已导入 ${next.length} 个测试点，保存题目后生效`);
   });
 };
+const hydroDialog=$('#hydro-dialog');
+const hydroForm=$('#hydro-form');
+const hydroSubmit=hydroForm.querySelector('button[type="submit"]');
+const hydroCancel=hydroForm.querySelector('[data-close]');
+let hydroSession=null;
+
+function hydroStatus(message,error=false){
+  $('#hydro-status').textContent=message;
+  $('#hydro-status').classList.toggle('error',error);
+}
+function setHydroBusy(busy){
+  hydroCancel.disabled=busy;
+  hydroSubmit.disabled=busy;
+  hydroForm.querySelectorAll('input').forEach(input=>input.disabled=busy);
+}
+function checkHydroIds(){
+  const ids=new Set(state.problems.map(p=>p.id));
+  let duplicate=false;
+  for(const field of hydroForm.querySelectorAll('input[name="id"]')){
+    const conflict=ids.has(field.value);
+    field.setCustomValidity(conflict?'题目代号重复，请更换代号':'');
+    duplicate=duplicate||conflict;
+    ids.add(field.value);
+  }
+  hydroSubmit.disabled=!hydroForm.checkValidity();
+  const count=hydroSession.batches.reduce((n,b)=>n+b.problems.length,0);
+  if(duplicate)hydroStatus('题目代号重复，请修改标红的代号。已有题目会保留。',true);
+  else if(hydroSubmit.disabled)hydroStatus('请填写题目名称和有效的代号。代号以英文字母开头，可含数字、下划线和连字符。',true);
+  else hydroStatus(`共 ${count} 题。请核对代号与学生源码文件名，确认后追加到当前比赛。`);
+}
+function showHydroProblem(problem){
+  const item=document.createElement('div');
+  item.className='hydro-item';
+  item.innerHTML=`<div class="fields">
+    <label>题目代号<input name="id" maxlength="40" pattern="[A-Za-z][A-Za-z0-9_\\-]*" required></label>
+    <label>题目名称<input name="title" maxlength="100" required></label>
+  </div><p></p>`;
+  for(const key of ['id','title']){
+    const input=item.querySelector('input[name="'+key+'"]');
+    input.value=problem[key];
+    input.oninput=()=>{
+      problem[key]=input.value;
+      checkHydroIds();
+    };
+  }
+  const details=[];
+  if(problem.pid)details.push('Hydro '+problem.pid);
+  details.push(`${problem.case_count} 个测试点`,`${problem.score} 分`,`${problem.time_ms} ms / ${problem.memory_mb} MiB`);
+  if(problem.overrides)details.push(`${problem.overrides} 个点有独立时空限制`);
+  details.push(problem.filename?`${problem.filename}.in → ${problem.filename}.out`:'标准输入输出',modeLabels[problem.mode]);
+  if(problem.checker)details.push(problem.checker);
+  item.querySelector('p').textContent=details.join(' · ');
+  $('#hydro-list').append(item);
+}
+function discardHydro(batches){
+  if(batches.length)api('/api/hydro/discard',{tokens:batches.map(b=>b.token)}).catch(()=>{});
+}
+hydroDialog.oncancel=e=>{if(hydroCancel.disabled)e.preventDefault();};
+hydroDialog.onclose=()=>{
+  if(hydroSession)discardHydro(hydroSession.batches);
+  hydroSession=null;
+  $('#hydro-list').replaceChildren();
+};
+async function previewHydro(files){
+  if(!files.length || hydroSession)return;
+  if(files.some(f=>!f.name.toLowerCase().endsWith('.zip')))throw new Error('请选择 Hydro ZIP 压缩包');
+  const session=hydroSession={contest:state.contest.id,batches:[]};
+  hydroDialog.showModal();
+  setHydroBusy(true);
+  try{
+    for(const [index,file] of files.entries()){
+      hydroStatus(`正在检查第 ${index+1} / ${files.length} 个压缩包 · ${file.name}`);
+      const path='/api/hydro/preview?'+new URLSearchParams({name:file.name});
+      const batch=await uploadFile(path,file,session.contest);
+      if(session!==hydroSession){
+        discardHydro([batch]);
+        return;
+      }
+      session.batches.push(batch);
+    }
+    for(const batch of session.batches)batch.problems.forEach(showHydroProblem);
+    setHydroBusy(false);
+    checkHydroIds();
+  }catch(error){
+    if(session!==hydroSession)return;
+    discardHydro(session.batches);
+    session.batches=[];
+    $('#hydro-list').replaceChildren();
+    hydroCancel.disabled=false;
+    hydroStatus(error.message,true);
+  }
+}
+$('#import-hydro').onclick=()=>$('#hydro-input').click();
+$('#hydro-input').onchange=safe(e=>{
+  const files=Array.from(e.target.files);
+  e.target.value='';
+  return previewHydro(files);
+});
+$('#page-problems').ondragover=e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();};
+$('#page-problems').ondrop=safe(e=>{
+  e.preventDefault();
+  return previewHydro(Array.from(e.dataTransfer.files));
+});
+hydroForm.onsubmit=safe(async e=>{
+  e.preventDefault();
+  if(hydroSubmit.disabled || !hydroSession)return;
+  const session=hydroSession;
+  const batches=session.batches.map(({token,problems})=>({token,problems:problems.map(({id,title})=>({id,title}))}));
+  setHydroBusy(true);
+  hydroStatus('正在保存题目与测试数据…');
+  let result;
+  try{
+    result=await api('/api/hydro/import',{batches});
+  }catch(error){
+    if(session===hydroSession){
+      setHydroBusy(false);
+      hydroStatus(error.message,true);
+    }
+    return;
+  }
+  session.batches=[];
+  if(session===hydroSession)hydroDialog.close();
+  await refresh();
+  toast(`已导入 ${result.count} 道题目`);
+});
+
 $('#import-folder').onclick=()=>$('#folder-input').click();
 $('#import-single').onclick=()=>$('#source-input').click();
 async function importSources(files,student) {
